@@ -1,9 +1,11 @@
 # Fraud Monitoring and Metrics Demo
 
 A synthetic, end-to-end fraud intelligence monitoring system that demonstrates how to
-track key fraud KPIs across markets, detect anomalies, fire threshold-based alerts on a live
-incident, measure the impact of a deployed mitigation, and communicate the results to
-stakeholders in an automated weekly report.
+track key fraud KPIs across markets, detect anomalies, fire threshold-based alerts on an
+injected incident, measure the before/after change around a deployed mitigation, and
+communicate the results to stakeholders in an automated weekly report. The incident and
+the mitigation are scripted into the synthetic data by construction, so this shows the
+monitoring and reporting workflow rather than a real causal evaluation.
 
 All data is synthetic and seeded (generated with NumPy). There is no real user, payment,
 or platform data anywhere in this repository. It is built for portfolio and educational use.
@@ -37,17 +39,33 @@ analytics role:
    - Daily KPI rollup and ISO-week rollup.
    - Week-over-week deltas on every KPI.
    - Anomaly flags: a daily metric is flagged when it exceeds its trailing rolling
-     mean + 3 sigma (rolling window excludes the current day).
+     mean + 3 sigma (rolling window excludes the current day). A flag is suppressed until
+     the trailing window has at least 5 observations, so the first days of the series cannot
+     raise spurious anomalies off a 1-2 day baseline.
+   - Weekly buckets use sqlite %W calendar weeks (Monday-based, not strict ISO-8601) and
+     carry a partial-week flag; the report discloses when the latest week is partial so its
+     week-over-week delta is not misread.
 
 3. Monitoring and alerting simulation (src/run_alerts.py)
-   - Threshold-based alert rules (loss spike, case spike, detection-rate drop, rate ceiling).
-   - Alerts fire on the injected incident; each alert is written to an alert log.
-   - Reports detection latency: days between incident start and first alert.
+   - Per-market threshold rules (loss spike, case spike, rate spike, detection-rate drop,
+     absolute rate ceiling) on a trailing-28-day control band.
+   - The band width for the count-based rules is floored at the expected binomial sampling
+     error for that day's volume, and an alert requires two consecutive breaches. Together
+     these keep ordinary day-to-day noise from firing: the monitor produces zero
+     false-positive alerts in the affected market on baseline (pre-incident) days.
+   - Reports detection latency: days between incident start and the first sustained alert
+     (a realistic 2 days in the seeded run, not 0).
 
 4. Before/after intervention analysis (src/intervention.py)
-   - Pre vs post comparison of the fraud rate (cases per 1k transactions) and gross loss
-     around the mitigation deployment date, for the affected market.
-   - Reports absolute and relative change to answer "did the mitigation work?".
+   - Length-matched pre vs post comparison (same number of days each side) of the fraud
+     rate (cases per 1k transactions) and gross loss around the mitigation deploy date, for
+     the affected market. The pre window starts after the incident ends so the spike does
+     not contaminate the baseline.
+   - Reports absolute change, a 95% confidence interval on the difference, relative change,
+     and a Welch t statistic with a normal-approximation p-value. When the effect is large
+     the exact p underflows floating point, so the report prints an honest order-of-magnitude
+     bound (e.g. p < 1e-12) instead of p = 0, and leads with the effect size and CI.
+   - This is a single-market before/after association, not a controlled causal estimate.
 
 5. Stakeholder report generator (src/make_report.py)
    - Produces outputs/weekly_report.md (executive KPI summary, top alerts, intervention
