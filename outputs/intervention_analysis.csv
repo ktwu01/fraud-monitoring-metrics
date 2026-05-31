@@ -1,0 +1,3 @@
+market,metric,pre_window,post_window,pre_n,post_n,pre_mean,post_mean,abs_change,rel_change_pct,welch_t,approx_p_value,improved
+BR,fraud_rate_per_1k,2026-02-12..2026-02-18,2026-02-24..2026-03-09,7,14,1.4441,0.7689,-0.6752,-46.75,8.573,0.0,True
+BR,gross_loss_usd,2026-02-12..2026-02-18,2026-02-24..2026-03-09,7,14,18179.28,10298.3707,-7880.9093,-43.35,6.866,0.0,True
