@@ -1,9 +1,11 @@
 {
   "incident_market": "BR",
   "incident_start": "2026-02-04",
-  "first_alert_date": "2026-02-04",
+  "first_alert_date": "2026-02-06",
   "first_alert_rules": [
-    "DETECTION_DROP"
+    "CASE_SPIKE",
+    "FRAUD_RATE_ABS",
+    "RATE_SPIKE"
   ],
-  "detection_latency_days": 0
+  "detection_latency_days": 2
 }

@@ -1,6 +1,6 @@
 # Weekly Fraud Monitoring Report
 
-_Generated 2026-05-31 16:28. Synthetic data, portfolio demo._
+_Generated 2026-05-31 16:31. Synthetic data, portfolio demo._
 
 **Reporting week:** 2026-W17 (starting 2026-04-27) [partial week: 3 of 7 days; WoW not directly comparable]
 
