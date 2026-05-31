@@ -1,0 +1,25 @@
+{
+  "seed": 42,
+  "n_days": 180,
+  "start_date": "2025-11-01",
+  "markets": [
+    "US",
+    "BR",
+    "ID",
+    "GB",
+    "MX"
+  ],
+  "incident": {
+    "market": "BR",
+    "start_date": "2026-02-04",
+    "end_date": "2026-02-11",
+    "length_days": 8,
+    "peak_multiplier": 3.6
+  },
+  "mitigation": {
+    "market": "BR",
+    "deploy_date": "2026-02-19",
+    "ramp_days": 5,
+    "target_fraud_factor": 0.55
+  }
+}
