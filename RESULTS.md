@@ -12,24 +12,24 @@ Real numbers from the latest end-to-end run. All data is seeded synthetic (seed 
 
 ## Anomaly detection (3-sigma on daily all-market KPIs)
 
-- Days flagged with at least one 3-sigma metric anomaly: **14**.
-- Case-count anomaly days: **3**; fraud-rate anomaly days: **8**; loss anomaly days: **9**.
+- Days flagged with at least one 3-sigma metric anomaly: **13**.
+- Case-count anomaly days: **3**; fraud-rate anomaly days: **7**; loss anomaly days: **8**.
 
 ## Incident and alerting
 
 - Injected incident: market **BR**, 2026-02-04 to 2026-02-11 (peak ~3.6x baseline rate).
-- Total alerts fired: **42**.
-- Alerts by rule: CASE_SPIKE 14, LOSS_SPIKE 13, RATE_SPIKE 8, FRAUD_RATE_ABS 5, DETECTION_DROP 2.
-- Alerts by severity: high 35, critical 5, medium 2.
-- First alert in BR: **2026-02-04** via DETECTION_DROP.
-- **Detection latency: 0 day(s)** from incident start to first alert.
+- Total alerts fired: **13**.
+- Alerts by rule: FRAUD_RATE_ABS 5, CASE_SPIKE 3, RATE_SPIKE 3, LOSS_SPIKE 2.
+- Alerts by severity: high 8, critical 5.
+- First alert in BR: **2026-02-06** via CASE_SPIKE, FRAUD_RATE_ABS, RATE_SPIKE.
+- **Detection latency: 2 day(s)** from incident start to first alert.
 
 ## Mitigation impact (before vs after)
 
 - Control deployed in **BR** on **2026-02-19** (ramp 5 days).
-- Pre window: 2026-02-12..2026-02-18; post window: 2026-02-24..2026-03-09.
-- Fraud rate /1k: **1.444 to 0.769** (**-46.8%**, approx p = 0.0).
-- Gross loss (daily mean): **$18,179 to $10,298** (**-43.4%**, approx p = 0.0).
+- Pre window: 2026-02-12..2026-02-18; post window: 2026-02-24..2026-03-02.
+- Fraud rate /1k: **1.444 to 0.775** (**-46.3%**, approx p = 4.646249490445254e-17).
+- Gross loss (daily mean): **$18,179 to $9,761** (**-46.3%**, approx p = 2.758575480531465e-12).
 - **Verdict: the deployed mitigation reduced fraud.**
 
 ## Committed artifacts
