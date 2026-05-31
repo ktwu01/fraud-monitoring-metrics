@@ -159,25 +159,50 @@ def make_markdown(daily, weekly, alerts, intervention, events, latency):
     L.append("")
     L.append(f"_Generated {generated}. Synthetic data, portfolio demo._")
     L.append("")
-    L.append(f"**Reporting week:** {last['iso_week']} (starting {last['week_start']})")
+    # Flag the latest reported week if it is a partial calendar week (the first
+    # and last buckets of the data window usually are), so its week-over-week
+    # delta is not read as a real movement.
+    latest_week_days = None
+    if len(weekly) and len(daily):
+        wk = last["iso_week"]
+        latest_week_days = int((daily["date"].astype(str).str.slice(0, 10).map(
+            lambda s: datetime.fromisoformat(s).strftime("%Y-W%W")) == wk).sum())
+    partial_flag = (latest_week_days is not None and latest_week_days < 7)
+    partial_txt = (f" [partial week: {latest_week_days} of 7 days; "
+                   f"WoW not directly comparable]" if partial_flag else "")
+    L.append(f"**Reporting week:** {last['iso_week']} (starting {last['week_start']}){partial_txt}")
     L.append("")
     L.append("## 1. Executive summary")
     L.append("")
     L.append(f"- An injected fraud incident hit the **{inc['market']}** market starting "
              f"**{inc['start_date']}** (peak ~{inc['peak_multiplier']}x baseline fraud rate).")
+    inc_market = inc["market"]
+    inc_start = inc["start_date"]
+    pre_inc_fp = (int(((alerts["market"] == inc_market) & (alerts["date"] < inc_start)).sum())
+                  if not alerts.empty else 0)
+    fp_txt = (f" No false-positive alerts fired in {inc_market} on baseline "
+              f"(pre-incident) days." if pre_inc_fp == 0
+              else f" Note: {pre_inc_fp} pre-incident alerts fired in {inc_market} (false positives).")
     L.append(f"- Monitoring caught it with a **detection latency of {lat} day(s)** "
-             f"(first alert on {latency.get('first_alert_date')}).")
-    L.append(f"- A mitigation control was deployed on **{mit['deploy_date']}**. "
-             f"Post-deployment, the {inc['market']} fraud rate fell "
-             f"**{abs(iv_rate['rel_change_pct']):.1f}%** "
-             f"(from {iv_rate['pre_mean']} to {iv_rate['post_mean']} cases/1k) and gross loss fell "
-             f"**{abs(iv_loss['rel_change_pct']):.1f}%**.")
+             f"(first sustained alert on {latency.get('first_alert_date')}).{fp_txt}")
+    L.append(f"- A mitigation control was deployed on **{mit['deploy_date']}**. In the "
+             f"{int(iv_rate['post_n'])}-day window after the control reached effect, the "
+             f"{inc['market']} fraud rate was **{abs(iv_rate['rel_change_pct']):.1f}%** lower "
+             f"(from {iv_rate['pre_mean']} to {iv_rate['post_mean']} cases/1k) and gross loss "
+             f"**{abs(iv_loss['rel_change_pct']):.1f}%** lower than the matched pre-deployment "
+             f"window. This is a before/after association on one market, not a controlled "
+             f"causal estimate.")
     L.append(f"- Total alerts fired across the period: **{len(alerts)}**; "
              f"days with a 3-sigma metric anomaly: **{n_anom}**.")
     L.append("")
 
     L.append("## 2. Key KPIs (latest week vs prior week)")
     L.append("")
+    if partial_flag:
+        L.append(f"_Note: the latest week has only {latest_week_days} of 7 days of data, so the "
+                 f"WoW column below compares a partial week against a full week and is not "
+                 f"directly comparable._")
+        L.append("")
     L.append("| KPI | Latest week | Prior week | WoW |")
     L.append("| --- | ---: | ---: | ---: |")
     L.append(f"| Gross loss (USD) | {last['gross_loss_usd']:,.0f} | {prev['gross_loss_usd']:,.0f} | "
@@ -194,9 +219,10 @@ def make_markdown(daily, weekly, alerts, intervention, events, latency):
     L.append("## 3. Incident and alerting")
     L.append("")
     L.append(f"- Incident market: **{inc['market']}**, window {inc['start_date']} to {inc['end_date']}.")
-    L.append(f"- First alert: **{latency.get('first_alert_date')}** via "
+    L.append(f"- First sustained alert: **{latency.get('first_alert_date')}** via "
              f"{', '.join(latency.get('first_alert_rules', []))}.")
-    L.append(f"- **Detection latency: {lat} day(s).**")
+    L.append(f"- **Detection latency: {lat} day(s)** "
+             f"(an alert requires two consecutive breaches of the control band).")
     if sev_counts:
         sev_str = ", ".join(f"{k}: {v}" for k, v in sorted(sev_counts.items()))
         L.append(f"- Alerts by severity: {sev_str}.")
@@ -217,15 +243,38 @@ def make_markdown(daily, weekly, alerts, intervention, events, latency):
     L.append(f"Affected market: **{iv_rate['market']}**. "
              f"Pre window {iv_rate['pre_window']}, post window {iv_rate['post_window']}.")
     L.append("")
-    L.append("| Metric | Pre mean | Post mean | Change | Approx p |")
-    L.append("| --- | ---: | ---: | ---: | ---: |")
+    def _p_disp(row):
+        return row["p_value_label"] if "p_value_label" in intervention.columns else str(row["approx_p_value"])
+
+    def _ci_disp(row, money=False):
+        if "abs_change_ci_low" not in intervention.columns or pd.isna(row["abs_change_ci_low"]):
+            return "-"
+        if money:
+            return f"{row['abs_change']:+,.0f} [{row['abs_change_ci_low']:+,.0f}, {row['abs_change_ci_high']:+,.0f}]"
+        return f"{row['abs_change']:+.3f} [{row['abs_change_ci_low']:+.3f}, {row['abs_change_ci_high']:+.3f}]"
+
+    L.append("| Metric | Pre mean | Post mean | Abs change (95% CI) | Change | Normal-approx p |")
+    L.append("| --- | ---: | ---: | ---: | ---: | ---: |")
     L.append(f"| Fraud rate /1k | {iv_rate['pre_mean']:.3f} | {iv_rate['post_mean']:.3f} | "
-             f"{iv_rate['rel_change_pct']:+.1f}% | {iv_rate['approx_p_value']} |")
+             f"{_ci_disp(iv_rate)} | {iv_rate['rel_change_pct']:+.1f}% | {_p_disp(iv_rate)} |")
     L.append(f"| Gross loss (USD) | {iv_loss['pre_mean']:,.0f} | {iv_loss['post_mean']:,.0f} | "
-             f"{iv_loss['rel_change_pct']:+.1f}% | {iv_loss['approx_p_value']} |")
+             f"{_ci_disp(iv_loss, money=True)} | {iv_loss['rel_change_pct']:+.1f}% | {_p_disp(iv_loss)} |")
     L.append("")
-    verdict = "reduced fraud" if bool(iv_rate["improved"]) else "did not reduce fraud"
-    L.append(f"**Verdict:** the deployed mitigation **{verdict}** in {iv_rate['market']}.")
+    pre_n = int(iv_rate["pre_n"]) if "pre_n" in intervention.columns else None
+    post_n = int(iv_rate["post_n"]) if "post_n" in intervention.columns else None
+    if pre_n is not None:
+        L.append(f"_Pre and post windows are {pre_n} and {post_n} days. The p-value uses a normal "
+                 f"approximation to the Welch t tail (no SciPy), which slightly understates the tail "
+                 f"at this sample size, so the effect size and CI are the primary evidence._")
+        L.append("")
+    if bool(iv_rate["improved"]):
+        verdict = (f"The {iv_rate['market']} fraud rate and gross loss both fell sharply after the "
+                   f"control was deployed, consistent with the mitigation working. Because this is a "
+                   f"before/after comparison on a single market (no control group), the change is "
+                   f"associated with, but not proven to be caused by, the mitigation.")
+    else:
+        verdict = (f"The {iv_rate['market']} fraud rate did not fall after the control was deployed.")
+    L.append(f"**Read:** {verdict}")
     L.append("")
 
     L.append("## 5. Dashboard")
