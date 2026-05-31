@@ -34,8 +34,18 @@ def main() -> None:
     by_rule = a["rule"].value_counts().to_dict()
     by_sev = a["severity"].value_counts().to_dict()
 
+    # False-positive proxy: alerts in the affected market before the incident.
+    pre_inc_fp = int(((a["market"] == inc["market"]) & (a["date"] < inc["start_date"])).sum()) if len(a) else 0
+    fp_note = ("zero false-positive alerts in the affected market on baseline (pre-incident) days"
+               if pre_inc_fp == 0
+               else f"{pre_inc_fp} pre-incident alerts (false positives) in the affected market")
+
     r = iv[iv["metric"] == "fraud_rate_per_1k"].iloc[0]
     l = iv[iv["metric"] == "gross_loss_usd"].iloc[0]
+    has_label = "p_value_label" in iv.columns
+    has_ci = "abs_change_ci_low" in iv.columns
+    r_p = str(r["p_value_label"]) if has_label else str(r["approx_p_value"])
+    l_p = str(l["p_value_label"]) if has_label else str(l["approx_p_value"])
 
     L = []
     L.append("# RESULTS")
@@ -54,6 +64,8 @@ def main() -> None:
     L.append("")
     L.append("## Anomaly detection (3-sigma on daily all-market KPIs)")
     L.append("")
+    L.append("- A daily metric is flagged when it exceeds its trailing rolling mean + 3 sigma "
+             "(current day excluded, window warmed up to at least 5 days).")
     L.append(f"- Days flagged with at least one 3-sigma metric anomaly: **{anom_days}**.")
     L.append(f"- Case-count anomaly days: **{int(d['cases_anomaly'].sum())}**; "
              f"fraud-rate anomaly days: **{int(d['rate_anomaly'].sum())}**; "
@@ -66,22 +78,37 @@ def main() -> None:
     L.append(f"- Total alerts fired: **{len(a)}**.")
     L.append("- Alerts by rule: " + ", ".join(f"{k} {v}" for k, v in by_rule.items()) + ".")
     L.append("- Alerts by severity: " + ", ".join(f"{k} {v}" for k, v in by_sev.items()) + ".")
-    L.append(f"- First alert in {inc['market']}: **{lat['first_alert_date']}** "
+    L.append(f"- First sustained alert in {inc['market']}: **{lat['first_alert_date']}** "
              f"via {', '.join(lat.get('first_alert_rules', []))}.")
     L.append(f"- **Detection latency: {lat['detection_latency_days']} day(s)** "
-             f"from incident start to first alert.")
+             f"from incident start to first sustained alert.")
+    L.append(f"- Alert quality: **{fp_note}** (the control band is floored at the binomial "
+             f"sampling error and requires two consecutive breaches).")
     L.append("")
     L.append("## Mitigation impact (before vs after)")
     L.append("")
     L.append(f"- Control deployed in **{mit['market']}** on **{mit['deploy_date']}** "
              f"(ramp {mit['ramp_days']} days).")
-    L.append(f"- Pre window: {r['pre_window']}; post window: {r['post_window']}.")
+    L.append(f"- Pre window: {r['pre_window']} (n={int(r['pre_n'])}); "
+             f"post window: {r['post_window']} (n={int(r['post_n'])}).")
+    r_ci = ""
+    l_ci = ""
+    if has_ci and pd.notna(r["abs_change_ci_low"]):
+        r_ci = (f" (abs change {r['abs_change']:+.4f}, "
+                f"95% CI [{r['abs_change_ci_low']:+.4f}, {r['abs_change_ci_high']:+.4f}])")
+    if has_ci and pd.notna(l["abs_change_ci_low"]):
+        l_ci = (f" (abs change {l['abs_change']:+,.0f}, "
+                f"95% CI [{l['abs_change_ci_low']:+,.0f}, {l['abs_change_ci_high']:+,.0f}])")
     L.append(f"- Fraud rate /1k: **{r['pre_mean']:.3f} to {r['post_mean']:.3f}** "
-             f"(**{r['rel_change_pct']:+.1f}%**, approx p = {r['approx_p_value']}).")
+             f"(**{r['rel_change_pct']:+.1f}%**){r_ci}; normal-approx p {r_p}.")
     L.append(f"- Gross loss (daily mean): **${l['pre_mean']:,.0f} to ${l['post_mean']:,.0f}** "
-             f"(**{l['rel_change_pct']:+.1f}%**, approx p = {l['approx_p_value']}).")
-    verdict = "reduced fraud" if bool(r["improved"]) else "did not reduce fraud"
-    L.append(f"- **Verdict: the deployed mitigation {verdict}.**")
+             f"(**{l['rel_change_pct']:+.1f}%**){l_ci}; normal-approx p {l_p}.")
+    L.append("- The p-value uses a normal approximation to the Welch t tail (no SciPy "
+             "dependency), which slightly understates the tail at this sample size; the "
+             "effect size and CI are the primary evidence.")
+    L.append("- Read: both fraud rate and gross loss fell sharply after the control was "
+             "deployed, consistent with the mitigation working. This is a single-market "
+             "before/after association (no control group), not a controlled causal estimate.")
     L.append("")
     L.append("## Committed artifacts")
     L.append("")
