@@ -6,8 +6,14 @@
 -- Builds:
 --   kpi_daily_market : per-day, per-market rollup (used by alerting + intervention).
 --   kpi_daily        : per-day, all-market rollup + trailing 7-day rolling mean/std
---                      (current day excluded) + 3-sigma anomaly flags.
---   kpi_weekly       : per-ISO-week rollup with week-over-week deltas.
+--                      (current day excluded) + 3-sigma anomaly flags. A flag is
+--                      only allowed once the trailing window has at least
+--                      MIN_BASELINE_DAYS (5) observations, so the first days of
+--                      the series cannot raise spurious "anomalies" off a 1-2 day
+--                      baseline (monitoring warm-up suppression).
+--   kpi_weekly       : per-calendar-week rollup (sqlite %W weeks, Monday-based,
+--                      NOT strict ISO-8601 weeks) with week-over-week deltas and
+--                      a partial-week flag for buckets with fewer than 7 days.
 
 ------------------------------------------------------------------------
 -- 1. Per-day, per-market base rollup
@@ -103,11 +109,14 @@ SELECT
     ROUND(loss_mean  + 3 * loss_std, 2)  AS loss_threshold,
     ROUND(cases_mean + 3 * cases_std, 2) AS cases_threshold,
     ROUND(rate_mean  + 3 * rate_std, 4)  AS rate_threshold,
-    CASE WHEN loss_std IS NOT NULL AND gross_loss_usd > loss_mean + 3 * loss_std
+    -- Warm-up suppression: require at least 5 trailing observations before a
+    -- 3-sigma flag is allowed, so the first days of the series do not produce
+    -- spurious anomalies off a 1-2 day baseline.
+    CASE WHEN n_win >= 5 AND loss_std IS NOT NULL AND gross_loss_usd > loss_mean + 3 * loss_std
          THEN 1 ELSE 0 END AS loss_anomaly,
-    CASE WHEN cases_std IS NOT NULL AND fraud_cases > cases_mean + 3 * cases_std
+    CASE WHEN n_win >= 5 AND cases_std IS NOT NULL AND fraud_cases > cases_mean + 3 * cases_std
          THEN 1 ELSE 0 END AS cases_anomaly,
-    CASE WHEN rate_std IS NOT NULL AND fraud_rate_per_1k > rate_mean + 3 * rate_std
+    CASE WHEN n_win >= 5 AND rate_std IS NOT NULL AND fraud_rate_per_1k > rate_mean + 3 * rate_std
          THEN 1 ELSE 0 END AS rate_anomaly
 FROM stats
 ORDER BY date;
@@ -119,8 +128,12 @@ DROP TABLE IF EXISTS kpi_weekly;
 CREATE TABLE kpi_weekly AS
 WITH weekly AS (
     SELECT
+        -- sqlite %W: week of year, Monday-based. This is NOT strict ISO-8601
+        -- week numbering (the column was historically named iso_week; the name
+        -- is kept for compatibility but the value is a %W calendar week).
         strftime('%Y-W%W', date)                        AS iso_week,
         MIN(date)                                       AS week_start,
+        COUNT(DISTINCT date)                            AS days_in_week,
         SUM(transactions)                               AS transactions,
         SUM(fraud_cases)                                AS fraud_cases,
         ROUND(SUM(gross_loss_usd), 2)                   AS gross_loss_usd,
@@ -136,6 +149,7 @@ WITH weekly AS (
 )
 SELECT
     w.*,
+    CASE WHEN days_in_week < 7 THEN 1 ELSE 0 END                 AS is_partial_week,
     ROUND(gross_loss_usd - LAG(gross_loss_usd) OVER o, 2)        AS loss_wow_abs,
     ROUND(100.0 * (gross_loss_usd - LAG(gross_loss_usd) OVER o) /
           NULLIF(LAG(gross_loss_usd) OVER o, 0), 1)              AS loss_wow_pct,
